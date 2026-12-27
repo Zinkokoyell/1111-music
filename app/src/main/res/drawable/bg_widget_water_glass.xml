@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Subtle dark-frost legibility tint so wallpaper clearly shows through -->
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#240B1020" />
+            <corners android:radius="28dp" />
+        </shape>
+    </item>
+
+    <!-- Glossy vertical alpha sheen -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:startColor="#38FFFFFF"
+                android:centerColor="#14FFFFFF"
+                android:endColor="#08FFFFFF"
+                android:type="linear" />
+            <corners android:radius="28dp" />
+        </shape>
+    </item>
+
+    <!-- Top-edge specular water sheen flush inside outer 28dp rim -->
+    <item
+        android:top="1dp"
+        android:left="1dp"
+        android:right="1dp"
+        android:bottom="1dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:startColor="#3AFFFFFF"
+                android:centerColor="#0EFFFFFF"
+                android:centerY="0.38"
+                android:endColor="#00FFFFFF"
+                android:type="linear" />
+            <corners android:radius="27dp" />
+        </shape>
+    </item>
+
+    <!-- Crisp 1dp translucent white rim -->
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@android:color/transparent" />
+            <stroke
+                android:width="1dp"
+                android:color="#78FFFFFF" />
+            <corners android:radius="28dp" />
+        </shape>
+    </item>
+</layer-list>

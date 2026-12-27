@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <!-- Matte black outer silhouette: headphones, spiky cat ears, head -->
+    <path
+        android:fillColor="#0F1115"
+        android:pathData="M7,2 h10 v1 h-10 z M5,3 h2 v1 h-2 z M17,3 h2 v1 h-2 z M4,4 h1 v2 h-1 z M19,4 h1 v2 h-1 z M3,6 h1 v4 h-1 z M20,6 h1 v4 h-1 z M1,10 h4 v6 h-4 z M19,10 h4 v6 h-4 z M2,16 h3 v1 h-3 z M19,16 h3 v1 h-3 z M5,5 h2 v1 h-2 z M17,5 h2 v1 h-2 z M5,6 h3 v2 h-3 z M16,6 h3 v2 h-3 z M4,8 h16 v11 h-16 z M5,19 h14 v1 h-14 z M6,20 h12 v1 h-12 z" />
+
+    <!-- Charcoal fur bevel and dark metallic headphone cushions -->
+    <path
+        android:fillColor="#2D3139"
+        android:pathData="M8,8 h8 v1 h-8 z M6,9 h2 v1 h-2 z M16,9 h2 v1 h-2 z M5,15 h1 v2 h-1 z M18,15 h1 v2 h-1 z M7,19 h10 v1 h-10 z M4,11 h1 v4 h-1 z M19,11 h1 v4 h-1 z M2,15 h2 v1 h-2 z M20,15 h2 v1 h-2 z" />
+
+    <!-- Brushed silver headphone arch and outer earcup plates -->
+    <path
+        android:fillColor="#B8BEC9"
+        android:pathData="M7,3 h10 v1 h-10 z M5,4 h2 v1 h-2 z M17,4 h2 v1 h-2 z M4,5 h1 v5 h-1 z M19,5 h1 v5 h-1 z M2,11 h2 v4 h-2 z M20,11 h2 v4 h-2 z" />
+
+    <!-- Crisp white highlights, inner ears, edgy eyes, tuxedo muzzle -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M8,3 h5 v1 h-5 z M4,6 h1 v2 h-1 z M19,6 h1 v2 h-1 z M2,11 h1 v3 h-1 z M21,11 h1 v3 h-1 z M6,6 h1 v3 h-1 z M7,7 h1 v2 h-1 z M17,6 h1 v3 h-1 z M16,7 h1 v2 h-1 z M7,12 h3 v2 h-3 z M10,13 h1 v1 h-1 z M14,12 h3 v2 h-3 z M13,13 h1 v1 h-1 z M9,15 h6 v3 h-6 z M10,18 h4 v1 h-4 z M5,16 h2 v1 h-2 z M17,16 h2 v1 h-2 z M5,18 h1 v1 h-1 z M18,18 h1 v1 h-1 z" />
+
+    <!-- Matte black pupils, nose, smirk, and earcup grille stripes -->
+    <path
+        android:fillColor="#0F1115"
+        android:pathData="M8,12 h2 v2 h-2 z M14,12 h2 v2 h-2 z M11,15 h2 v1 h-2 z M10,17 h1 v1 h-1 z M11,16 h2 v1 h-2 z M13,17 h1 v1 h-1 z M3,12 h1 v2 h-1 z M20,12 h1 v2 h-1 z" />
+
+    <!-- White pixel eye glints -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M8,12 h1 v1 h-1 z M14,12 h1 v1 h-1 z" />
+</vector>

@@ -1,0 +1,43 @@
+.gradle/
+build/
+local.properties
+.idea/
+# Android / Gradle
+.gradle/
+build/
+app/build/
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+
+# Local configuration and secrets
+local.properties
+*.env
+.env*
+
+# Signing material
+*.jks
+*.keystore
+keystore.properties
+*.pk8
+*.pem
+
+# Build artifacts
+*.apk
+*.aab
+captures/
+
+# Debug outputs
+*.log
+*.hprof
+hs_err_pid*
+replay_pid*
+
+app/schemas/
+
+.vscode/
+ACTIVE_CONTEXT.md
+CHANGELOG.md
+Project Handover.md
