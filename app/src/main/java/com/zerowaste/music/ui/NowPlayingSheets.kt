@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,8 +43,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider
@@ -57,6 +60,7 @@ private val SheetBg = Color(0xFF1C1C1E)
 private val SheetSurface = Color(0xFF2C2C2E)
 private val SheetSecondary = Color(0xFF9A9AA2)
 private val SheetAccent = Color(0xFFFA2D48)
+private val SheetHairline = Color.White.copy(alpha = 0.12f)
 
 private val SleepTimerOptions = listOf<Pair<Int?, String>>(
     null to "Off",
@@ -281,11 +285,11 @@ fun NowPlayingQueueSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun NowPlayingMoreSheet(
     title: String,
     artist: String,
+    artworkUri: String? = null,
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
     onOpenEqualizer: () -> Unit,
@@ -294,6 +298,9 @@ fun NowPlayingMoreSheet(
     onDismiss: () -> Unit
 ) {
     var selectedMinutes by remember { mutableIntStateOf(-1) }
+    var sleepTimerExpanded by remember { mutableStateOf(false) }
+    val selectedLabel = SleepTimerOptions.firstOrNull { (it.first ?: -1) == selectedMinutes }?.second ?: "Off"
+    val sleepTimerValue = if (sleepTimerRemainingMs != null) formatCountdown(sleepTimerRemainingMs) else selectedLabel
     DarkSheet(onDismiss = onDismiss) {
         SheetHeader(title = "More", onDismiss = onDismiss)
         Column(
@@ -302,35 +309,19 @@ fun NowPlayingMoreSheet(
                 .padding(horizontal = 20.dp)
                 .navigationBarsPadding()
         ) {
-            Text(
-                text = title,
-                color = Color.White,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = artist,
-                color = SheetSecondary,
-                fontSize = 13.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(16.dp))
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(SheetSurface),
-                verticalArrangement = Arrangement.spacedBy(1.dp)
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                MoreActionRow(
-                    icon = if (isFavorite) LiquidGlassIcons.HeartFilled else LiquidGlassIcons.HeartOutline,
-                    label = if (isFavorite) "Favorited" else "Favorite",
-                    iconTint = if (isFavorite) SheetAccent else Color.White,
-                    labelTint = if (isFavorite) SheetAccent else Color.White,
-                    onClick = onToggleFavorite
+                AlbumArtTile(
+                    contentUri = artworkUri,
+                    size = 44.dp,
+                    cornerRadius = 8.dp,
+                    title = title,
+                    artist = artist
                 )
                 MoreActionRow(
                     icon = EqualizerIcon,
@@ -343,81 +334,106 @@ fun NowPlayingMoreSheet(
                     }
                 )
             }
-            Spacer(Modifier.height(20.dp))
-            Text(
-                text = "Sleep Timer",
-                color = SheetSecondary,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold
+            MoreActionRow(
+                icon = EqualizerIcon,
+                label = "Equalizer",
+                onClick = {
+                    onDismiss()
+                    onOpenEqualizer()
+                }
             )
-            Spacer(Modifier.height(10.dp))
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            MoreDivider(startIndent = 36.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button) { sleepTimerExpanded = !sleepTimerExpanded }
+                    .padding(vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                SleepTimerOptions.forEach { (minutes, label) ->
+                Text(
+                    text = "Sleep Timer",
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "$sleepTimerValue ›",
+                    color = SheetSecondary,
+                    fontSize = 15.sp,
+                    maxLines = 1
+                )
+            }
+            if (sleepTimerExpanded) {
+                MoreDivider(startIndent = 36.dp)
+                SleepTimerOptions.forEachIndexed { index, (minutes, label) ->
                     val active = selectedMinutes == (minutes ?: -1)
-                    TogglePill(
-                        label = label,
-                        active = active,
-                        onClick = {
-                            selectedMinutes = minutes ?: -1
-                            onSetSleepTimer(minutes)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(role = Role.Button) {
+                                selectedMinutes = minutes ?: -1
+                                onSetSleepTimer(minutes)
+                                sleepTimerExpanded = false
+                            }
+                            .padding(start = 36.dp, top = 12.dp, bottom = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (active) SheetAccent else Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (active) {
+                            Icon(CheckIcon, contentDescription = null, tint = SheetAccent, modifier = Modifier.size(18.dp))
                         }
-                    )
+                    }
+                    if (index != SleepTimerOptions.lastIndex) {
+                        MoreDivider(startIndent = 36.dp)
+                    }
                 }
             }
-            if (sleepTimerRemainingMs != null) {
-                Spacer(Modifier.height(14.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(SheetAccent.copy(alpha = 0.16f))
-                        .padding(horizontal = 14.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Stops playing in",
-                        color = Color.White,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        text = formatCountdown(sleepTimerRemainingMs),
-                        color = SheetAccent,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.labelLarge.withTabularNumerals()
-                    )
-                }
-            }
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(14.dp))
         }
     }
+}
+
+@Composable
+private fun MoreDivider(startIndent: Dp = 0.dp) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = startIndent)
+            .height(0.5.dp)
+            .background(SheetHairline)
+    )
 }
 
 @Composable
 private fun MoreActionRow(
     icon: ImageVector,
     label: String,
-    iconTint: Color,
-    labelTint: Color,
+    tint: Color = Color.White,
     onClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(SheetSurface)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 13.dp),
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
-        Text(label, color = labelTint, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+        Text(
+            text = label,
+            color = tint,
+            fontSize = 16.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 

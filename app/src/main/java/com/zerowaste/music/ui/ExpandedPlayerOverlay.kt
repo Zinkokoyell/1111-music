@@ -903,6 +903,7 @@ fun ExpandedPlayerOverlay(
         NowPlayingMoreSheet(
             title = displayTitle,
             artist = state.artist.ifBlank { "Unknown Artist" },
+            artworkUri = heroArtworkUri,
             isFavorite = isFavorite,
             onToggleFavorite = onToggleFavorite,
             onOpenEqualizer = onOpenEqualizer,
