@@ -285,6 +285,7 @@ fun NowPlayingQueueSheet(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun NowPlayingMoreSheet(
     title: String,
