@@ -5,6 +5,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
+import com.zerowaste.music.domain.enrichment.YouTubeMetadataCleaner
 import org.schabi.newpipe.extractor.MediaFormat
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
@@ -132,8 +133,11 @@ object OnlineMusicRepository {
 
     private fun StreamInfoItem.toOnlineTrack(): OnlineTrack? {
         val itemUrl = url?.takeIf { it.isNotBlank() } ?: return null
-        val itemTitle = name?.takeIf { it.isNotBlank() } ?: return null
-        val itemArtist = uploaderName?.takeIf { it.isNotBlank() } ?: "YouTube"
+        val rawTitle = name?.takeIf { it.isNotBlank() } ?: return null
+        val rawArtist = uploaderName?.takeIf { it.isNotBlank() } ?: "YouTube"
+        val cleaned = YouTubeMetadataCleaner.clean(rawTitle, rawArtist)
+        val itemTitle = cleaned.title.ifBlank { rawTitle }
+        val itemArtist = cleaned.artist.ifBlank { rawArtist }
         val itemDurationMs = if (duration > 0L) duration * 1000L else 0L
         val itemThumb = thumbnails
             .maxByOrNull { it.width * it.height }
@@ -340,6 +344,7 @@ object OnlineMusicRepository {
             .filter { it.isUrl && isHttpUrl(it.content) }
             .sortedWith(
                 compareByDescending<AudioStream> { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+                    .thenByDescending { it.deliveryMethod != DeliveryMethod.DASH && it.deliveryMethod != DeliveryMethod.HLS }
                     .thenByDescending { it.isPreferredMp4Audio() }
                     .thenByDescending { it.averageBitrate }
             )

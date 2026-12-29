@@ -11,16 +11,23 @@ class ListeningStatsStoreTest {
 
     private class FakeStorage : StatsStorage {
         val values = mutableMapOf<String, Long>()
+        val strings = mutableMapOf<String, String>()
         override fun readLong(key: String, fallback: Long): Long = values[key] ?: fallback
         override fun writeLong(key: String, value: Long) {
             values[key] = value
         }
 
-        override fun remove(key: String) {
-            values.remove(key)
+        override fun readString(key: String): String? = strings[key]
+        override fun writeString(key: String, value: String) {
+            strings[key] = value
         }
 
-        override fun keys(): Set<String> = values.keys.toSet()
+        override fun remove(key: String) {
+            values.remove(key)
+            strings.remove(key)
+        }
+
+        override fun keys(): Set<String> = (values.keys + strings.keys).toSet()
     }
 
     private var today = LocalDate.of(2026, 12, 21).with(DayOfWeek.MONDAY)
@@ -108,5 +115,56 @@ class ListeningStatsStoreTest {
     fun `abnormal delta spike is clamped`() {
         store.addListeningTime(10_000_000L)
         assertEquals(120L, store.statsFlow.value.todaySeconds)
+    }
+
+    @Test
+    fun `online recent play persists metadata without counting stats`() {
+        val play = RecentPlay(
+            trackKey = "online:abc123",
+            title = "Online Song",
+            artist = "Online Artist",
+            artworkUri = "https://i.ytimg.com/vi/abc123/hqdefault.jpg",
+            onlineTrackId = "abc123",
+            onlineUrl = "https://www.youtube.com/watch?v=abc123",
+            durationMs = 180_000L,
+            playedAtMs = 1_700_000_000_000L
+        )
+        store.recordRecentPlay(play)
+        val reloaded = ListeningStatsStore(storage) { today }
+        val recent = reloaded.statsFlow.value.recentPlays
+        assertEquals(listOf(play), recent)
+        assertEquals(0L, reloaded.statsFlow.value.todaySeconds)
+        assertEquals(0, reloaded.statsFlow.value.currentStreakDays)
+    }
+
+    @Test
+    fun `recent plays are capped and deduped by track key`() {
+        repeat(ListeningStatsStore.RECENT_PLAY_LIMIT + 5) { index ->
+            store.recordRecentPlay(
+                RecentPlay(
+                    trackKey = "online:track${index}",
+                    title = "Song ${index}",
+                    artist = "Artist",
+                    onlineTrackId = "track${index}",
+                    onlineUrl = "https://www.youtube.com/watch?v=track${index}",
+                    playedAtMs = 1_000L + index
+                )
+            )
+        }
+        store.recordRecentPlay(
+            RecentPlay(
+                trackKey = "online:track10",
+                title = "Song 10 Updated",
+                artist = "Artist",
+                onlineTrackId = "track10",
+                onlineUrl = "https://www.youtube.com/watch?v=track10",
+                playedAtMs = 9_999L
+            )
+        )
+        val recent = store.statsFlow.value.recentPlays
+        assertEquals(ListeningStatsStore.RECENT_PLAY_LIMIT, recent.size)
+        assertEquals("online:track10", recent.first().trackKey)
+        assertEquals("Song 10 Updated", recent.first().title)
+        assertEquals(1, recent.count { it.trackKey == "online:track10" })
     }
 }

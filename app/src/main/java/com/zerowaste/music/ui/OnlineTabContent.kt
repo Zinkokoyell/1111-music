@@ -28,14 +28,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zerowaste.music.data.online.OnlineQueryParser
 import com.zerowaste.music.data.online.OnlineTrack
+import com.zerowaste.music.data.radio.RadioStation
 import com.zerowaste.music.data.stats.ListeningStatsSnapshot
 import com.zerowaste.music.data.stats.RecentPlay
 import com.zerowaste.music.data.stats.ListeningStatsStore
+import com.zerowaste.music.ui.components.OnlineTrackActions
+import com.zerowaste.music.ui.components.onlineTrackKey
+import com.zerowaste.music.ui.components.onlineVideoId
 import com.zerowaste.music.ui.theme.LocalLiquidGlassColors
 
 @Composable
@@ -49,7 +54,24 @@ fun OnlineTabContent(
     listState: LazyListState,
     onTrackClick: (OnlineTrack) -> Unit,
     onMoodQuery: (String) -> Unit = {},
-    onPlayRecent: (RecentPlay) -> Unit = {}
+    onPlayRecent: (RecentPlay) -> Unit = {},
+    onSubViewChange: (Boolean) -> Unit = {},
+    radioStations: List<RadioStation> = emptyList(),
+    isLoadingRadio: Boolean = false,
+    radioError: String? = null,
+    isLiveStream: Boolean = false,
+    onLoadRadio: (Boolean) -> Unit = {},
+    onPlayRadio: (RadioStation) -> Unit = {},
+    favoriteTrackKeys: Set<String> = emptySet(),
+    downloadedVideoIds: Set<String> = emptySet(),
+    downloadProgress: Map<String, Float> = emptyMap(),
+    playlistCount: Int = 0,
+    onOpenPlaylists: () -> Unit = {},
+    onOpenDownloads: () -> Unit = {},
+    onToggleFavoriteOnline: (OnlineTrack) -> Unit = {},
+    onAddToPlaylistOnline: (OnlineTrack) -> Unit = {},
+    onDownloadOnline: (OnlineTrack) -> Unit = {},
+    onDeleteDownload: (String) -> Unit = {}
 ) {
     val colors = LocalLiquidGlassColors.current
     if (isSearching && tracks.isEmpty()) {
@@ -74,7 +96,24 @@ fun OnlineTabContent(
             listState = listState,
             onPlayTrack = onTrackClick,
             onMoodQuery = onMoodQuery,
-            onPlayRecent = onPlayRecent
+            onPlayRecent = onPlayRecent,
+            onSubViewChange = onSubViewChange,
+            radioStations = radioStations,
+            isLoadingRadio = isLoadingRadio,
+            radioError = radioError,
+            isLiveStream = isLiveStream,
+            onLoadRadio = onLoadRadio,
+            onPlayRadio = onPlayRadio,
+            favoriteTrackKeys = favoriteTrackKeys,
+            downloadedVideoIds = downloadedVideoIds,
+            downloadProgress = downloadProgress,
+            playlistCount = playlistCount,
+            onOpenPlaylists = onOpenPlaylists,
+            onOpenDownloads = onOpenDownloads,
+            onToggleFavoriteOnline = onToggleFavoriteOnline,
+            onAddToPlaylistOnline = onAddToPlaylistOnline,
+            onDownloadOnline = onDownloadOnline,
+            onDeleteDownload = onDeleteDownload
         )
         return
     }
@@ -125,15 +164,40 @@ fun OnlineTabContent(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(6.dp))
+                val videoId = onlineVideoId(track)
+                val progress = downloadProgress[videoId]
+                val downloaded = videoId in downloadedVideoIds
+                when {
+                    downloaded -> Text(
+                        text = "\u2713",
+                        color = Color(0xFF34D399),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        modifier = Modifier.padding(end = 4.dp)
+                    )
+                    progress != null -> Text(
+                        text = "${(progress * 100).toInt().coerceAtLeast(1)}%",
+                        color = Color(0xFF34D399),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        modifier = Modifier.padding(end = 4.dp)
+                    )
+                }
                 if (resolvingTrackId == track.id) {
                     CircularProgressIndicator(Modifier.size(18.dp), color = if (colors.isLight) colors.textPrimary else Color(0xFFD9F3FF), strokeWidth = 2.dp)
                 } else {
-                    Text(
-                        text = formatOnlineDuration(track.durationMs),
-                        color = colors.textMuted,
-                        fontSize = 12.sp,
-                        maxLines = 1
+                    OnlineTrackActions(
+                        favorite = onlineTrackKey(track) in favoriteTrackKeys,
+                        downloaded = downloaded,
+                        progress = progress,
+                        onToggleFavorite = { onToggleFavoriteOnline(track) },
+                        onAddToPlaylist = { onAddToPlaylistOnline(track) },
+                        onDownload = { onDownloadOnline(track) },
+                        onDeleteDownload = { onDeleteDownload(videoId) },
+                        iconTint = colors.textSecondary
                     )
                 }
             }

@@ -1,21 +1,16 @@
 package com.zerowaste.music.ui
 
+import androidx.activity.compose.BackHandler
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.graphics.Bitmap
-import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -36,8 +31,10 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -72,9 +69,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.pointer.pointerInput
@@ -97,13 +92,15 @@ import com.zerowaste.music.data.lyrics.LyricsRepository
 import com.zerowaste.music.data.lyrics.LyricsResult
 import com.zerowaste.music.data.online.OnlineQueryParser
 import com.zerowaste.music.player.PlaybackUiState
+import com.zerowaste.music.ui.components.CheckIcon
+import com.zerowaste.music.ui.components.DownloadIcon
+import com.zerowaste.music.ui.components.PlaylistAddIcon
 import com.zerowaste.music.ui.theme.pressScale
 import com.zerowaste.music.ui.theme.withTabularNumerals
 
 private val FavoriteCoral = Color(0xFFFA243C)
 private val SecondaryArtistText = Color(0xFFB0B0BC)
-private val LiquidGlassDarkBg = Color(0xFF07090D)
-private val BackdropVoid = Color(0xFF050507)
+private val LiveBadgeAccent = Color(0xFFFF453A)
 
 private fun Modifier.marqueeRightFade() = graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
     drawContent()
@@ -131,153 +128,6 @@ private fun MarqueeText(text: String, color: Color, fontSize: androidx.compose.u
             fontWeight = fontWeight,
             maxLines = 1,
             overflow = TextOverflow.Clip
-        )
-    }
-}
-
-private fun hueOf(r: Float, g: Float, b: Float): Float {
-    val max = maxOf(r, g, b)
-    val delta = max - minOf(r, g, b)
-    if (delta <= 0f) return 0f
-    val raw = when (max) {
-        r -> ((g - b) / delta) % 6f
-        g -> (b - r) / delta + 2f
-        else -> (r - g) / delta + 4f
-    } * 60f
-    return if (raw < 0f) raw + 360f else raw
-}
-
-private fun hsvColor(hue: Float, saturation: Float, value: Float): Color =
-    Color(
-        android.graphics.Color.HSVToColor(
-            floatArrayOf(((hue % 360f) + 360f) % 360f, saturation.coerceIn(0f, 1f), value.coerceIn(0f, 1f))
-        )
-    )
-
-private fun tintFrom(base: Color, hueShift: Float, saturation: Float, value: Float): Color {
-    val hsv = FloatArray(3)
-    android.graphics.Color.colorToHSV(base.toArgb(), hsv)
-    return hsvColor(hsv[0] + hueShift, saturation, value)
-}
-
-private fun extractAccentColor(source: Bitmap, primary: Color, fallback: Color): Color {
-    val scaled = try {
-        Bitmap.createScaledBitmap(source, 16, 16, true)
-    } catch (_: Throwable) {
-        return fallback
-    }
-    val readable = try {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && scaled.config == Bitmap.Config.HARDWARE) {
-            scaled.copy(Bitmap.Config.ARGB_8888, false)
-        } else scaled
-    } catch (_: Throwable) {
-        null
-    }
-    if (readable == null) {
-        if (scaled !== source && !scaled.isRecycled) scaled.recycle()
-        return fallback
-    }
-    val pixels = IntArray(readable.width * readable.height)
-    try {
-        readable.getPixels(pixels, 0, readable.width, 0, 0, readable.width, readable.height)
-    } catch (_: Throwable) {
-        return fallback
-    } finally {
-        if (readable !== scaled && !readable.isRecycled) readable.recycle()
-        if (scaled !== source && !scaled.isRecycled) scaled.recycle()
-    }
-    val primaryHsv = FloatArray(3)
-    android.graphics.Color.colorToHSV(primary.toArgb(), primaryHsv)
-    val buckets = 12
-    val bucketSpan = 360f / buckets
-    val weights = FloatArray(buckets)
-    val rSum = FloatArray(buckets)
-    val gSum = FloatArray(buckets)
-    val bSum = FloatArray(buckets)
-    for (argb in pixels) {
-        if ((argb ushr 24) < 128) continue
-        val r = ((argb ushr 16) and 0xFF) / 255f
-        val g = ((argb ushr 8) and 0xFF) / 255f
-        val b = (argb and 0xFF) / 255f
-        val max = maxOf(r, g, b)
-        val s = if (max > 0f) (max - minOf(r, g, b)) / max else 0f
-        if (max < 0.12f || s < 0.18f) continue
-        val bucket = (hueOf(r, g, b) / bucketSpan).toInt().coerceIn(0, buckets - 1)
-        val weight = s * (0.4f + 0.6f * max)
-        weights[bucket] += weight
-        rSum[bucket] += r * weight
-        gSum[bucket] += g * weight
-        bSum[bucket] += b * weight
-    }
-    var best = -1
-    var bestWeight = 0f
-    for (i in 0 until buckets) {
-        if (weights[i] <= bestWeight) continue
-        val gap = kotlin.math.abs((i + 0.5f) * bucketSpan - primaryHsv[0]).let { if (it > 180f) 360f - it else it }
-        if (gap < 40f) continue
-        best = i
-        bestWeight = weights[i]
-    }
-    if (best < 0 || bestWeight <= 0f) return fallback
-    return hsvColor(hueOf(rSum[best] / bestWeight, gSum[best] / bestWeight, bSum[best] / bestWeight), 0.82f, 0.50f)
-}
-
-private fun moreAccent(primary: Color): Color = tintFrom(primary, hueShift = 38f, saturation = 0.82f, value = 0.50f)
-
-@Composable
-private fun AmbientBackdrop(primary: Color, accent: Color, modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "ambient-backdrop")
-    val drift by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 11000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "ambient-drift"
-    )
-    val topTint = remember(primary) { tintFrom(primary, 0f, 0.86f, 0.40f) }
-    val midTint = remember(primary) { tintFrom(primary, 0f, 0.80f, 0.17f) }
-    val deepTint = remember(primary) { tintFrom(primary, 0f, 0.74f, 0.065f) }
-    val primaryGlow = remember(primary) { tintFrom(primary, 0f, 0.92f, 0.56f) }
-    val accentGlow = remember(accent) { tintFrom(accent, 0f, 0.90f, 0.50f) }
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        drawRect(
-            brush = Brush.verticalGradient(
-                0f to topTint,
-                0.34f to midTint,
-                0.66f to deepTint,
-                1f to BackdropVoid
-            )
-        )
-        drawRect(
-            brush = Brush.radialGradient(
-                colors = listOf(accentGlow.copy(alpha = 0.50f), accentGlow.copy(alpha = 0.16f), Color.Transparent),
-                center = Offset(w * (0.16f + 0.14f * drift), h * (0.10f + 0.08f * drift)),
-                radius = w * 0.95f
-            )
-        )
-        drawRect(
-            brush = Brush.radialGradient(
-                colors = listOf(primaryGlow.copy(alpha = 0.42f), primaryGlow.copy(alpha = 0.12f), Color.Transparent),
-                center = Offset(w * (0.90f - 0.18f * drift), h * (0.42f + 0.10f * drift)),
-                radius = w * 1.05f
-            )
-        )
-        drawRect(
-            brush = Brush.radialGradient(
-                colors = listOf(midTint.copy(alpha = 0.55f), Color.Transparent),
-                center = Offset(w * 0.5f, h * (0.86f - 0.06f * drift)),
-                radius = w * 0.9f
-            )
-        )
-        drawRect(
-            brush = Brush.verticalGradient(
-                0.60f to Color.Transparent,
-                1f to BackdropVoid.copy(alpha = 0.92f)
-            )
         )
     }
 }
@@ -354,7 +204,7 @@ private fun TrackInfoRow(
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Column(
             modifier = Modifier.weight(1f),
@@ -383,19 +233,155 @@ private fun TrackInfoRow(
 }
 
 @Composable
+private fun LyricsMiniHeader(
+    bitmap: ImageBitmap?,
+    title: String,
+    artist: String,
+    isFavorite: Boolean,
+    favoriteScale: Float,
+    onCoverClick: () -> Unit,
+    onFavoriteClick: () -> Unit,
+    onMore: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Brush.verticalGradient(listOf(Color(0xFF23232A), Color(0xFF121216))))
+                .clickable(onClick = onCoverClick),
+            contentAlignment = Alignment.Center
+        ) {
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    filterQuality = FilterQuality.High,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Icon(
+                    imageVector = LiquidGlassIcons.MusicNote,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.40f),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .clickable(onClick = onCoverClick),
+            horizontalAlignment = Alignment.Start,
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            Text(
+                text = title,
+                color = Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Start
+            )
+            Text(
+                text = artist,
+                color = SecondaryArtistText,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Normal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Start
+            )
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CircularGlassIconButton(
+                icon = if (isFavorite) LiquidGlassIcons.HeartFilled else LiquidGlassIcons.HeartOutline,
+                contentDescription = if (isFavorite) "Remove favorite" else "Add favorite",
+                onClick = onFavoriteClick,
+                size = 42.dp,
+                iconSize = 19.dp,
+                tint = if (isFavorite) FavoriteCoral else Color.White,
+                modifier = Modifier.scale(favoriteScale)
+            )
+            CircularGlassIconButton(
+                icon = MoreIcon,
+                contentDescription = "More options",
+                onClick = onMore,
+                size = 42.dp,
+                iconSize = 21.dp
+            )
+        }
+    }
+}
+
+@Composable
+private fun LyricsModeLayout(
+    albumBitmap: ImageBitmap?,
+    title: String,
+    artist: String,
+    isFavorite: Boolean,
+    favoriteScale: Float,
+    onFavoriteClick: () -> Unit,
+    onMore: () -> Unit,
+    lyricsResult: LyricsResult,
+    positionMs: Long,
+    trackId: Long?,
+    onSeekTo: (Long) -> Unit,
+    onDismiss: () -> Unit,
+    onExitLyrics: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier) {
+        NowPlayingTopBar(onDismiss = onDismiss)
+        Spacer(Modifier.height(8.dp))
+        LyricsMiniHeader(
+            bitmap = albumBitmap,
+            title = title,
+            artist = artist,
+            isFavorite = isFavorite,
+            favoriteScale = favoriteScale,
+            onCoverClick = onExitLyrics,
+            onFavoriteClick = onFavoriteClick,
+            onMore = onMore
+        )
+        Spacer(Modifier.height(6.dp))
+        NowPlayingLyricsView(
+            result = lyricsResult,
+            positionMs = positionMs,
+            trackId = trackId,
+            onSeekTo = onSeekTo,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .padding(horizontal = 4.dp)
+        )
+    }
+}
+
+@Composable
 private fun SeekSection(
     progress: Float,
     positionMs: Long,
     remainingMs: Long,
     enabled: Boolean,
+    isLive: Boolean,
     onScrubStart: (Float) -> Unit,
     onScrubChange: (Float) -> Unit,
     onScrubEnd: (Float) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         AppleSeekBar(
-            progress = progress,
-            enabled = enabled,
+            progress = if (isLive) 0f else progress,
+            enabled = enabled && !isLive,
             onScrubStart = onScrubStart,
             onScrubChange = onScrubChange,
             onScrubEnd = onScrubEnd
@@ -404,18 +390,45 @@ private fun SeekSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 2.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = formatDuration(positionMs),
-                style = MaterialTheme.typography.labelMedium.withTabularNumerals(),
-                color = Color.White.copy(alpha = 0.70f)
-            )
-            Text(
-                text = "-${formatDuration(remainingMs)}",
-                style = MaterialTheme.typography.labelMedium.withTabularNumerals(),
-                color = Color.White.copy(alpha = 0.48f)
-            )
+            if (isLive) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(LiveBadgeAccent)
+                    )
+                    Text(
+                        text = "LIVE",
+                        style = MaterialTheme.typography.labelMedium.withTabularNumerals(),
+                        fontWeight = FontWeight.Bold,
+                        color = LiveBadgeAccent,
+                        letterSpacing = 1.2.sp
+                    )
+                }
+                Text(
+                    text = "On air",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White.copy(alpha = 0.48f)
+                )
+            } else {
+                Text(
+                    text = formatDuration(positionMs),
+                    style = MaterialTheme.typography.labelMedium.withTabularNumerals(),
+                    color = Color.White.copy(alpha = 0.70f)
+                )
+                Text(
+                    text = "-${formatDuration(remainingMs)}",
+                    style = MaterialTheme.typography.labelMedium.withTabularNumerals(),
+                    color = Color.White.copy(alpha = 0.48f)
+                )
+            }
         }
     }
 }
@@ -475,7 +488,18 @@ private fun UtilityIconButton(icon: ImageVector, contentDescription: String, act
         animationSpec = tween(durationMillis = 180),
         label = "utility-icon-tint"
     )
-    IconButton(onClick = onClick, modifier = Modifier.size(52.dp)) {
+    val pill by animateColorAsState(
+        targetValue = if (active) Color.White.copy(alpha = 0.18f) else Color.Transparent,
+        animationSpec = tween(durationMillis = 180),
+        label = "utility-icon-pill"
+    )
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier
+            .size(52.dp)
+            .clip(CircleShape)
+            .background(pill)
+    ) {
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
@@ -506,85 +530,71 @@ private fun UtilityRow(
 }
 
 @Composable
-private fun LyricsModePane(
+private fun NowPlayingControlsColumn(
     title: String,
     artist: String,
-    bitmap: ImageBitmap?,
-    glow: Color,
     isFavorite: Boolean,
     favoriteScale: Float,
     onFavoriteClick: () -> Unit,
     onMore: () -> Unit,
-    onDismiss: () -> Unit,
-    onExitLyrics: () -> Unit,
-    lyricsResult: LyricsResult,
+    progress: Float,
     positionMs: Long,
-    trackId: Long?,
-    onSeekTo: (Long) -> Unit
+    remainingMs: Long,
+    seekEnabled: Boolean,
+    isLiveStream: Boolean,
+    onScrubStart: (Float) -> Unit,
+    onScrubChange: (Float) -> Unit,
+    onScrubEnd: (Float) -> Unit,
+    isPlaying: Boolean,
+    onPrevious: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    lyricsActive: Boolean,
+    onLyrics: () -> Unit,
+    onEqualizer: () -> Unit,
+    onQueue: () -> Unit,
+    modifier: Modifier = Modifier,
+    sectionSpacing: Dp = 22.dp
 ) {
-    var arrived by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { arrived = true }
-    val thumbnailSize by animateDpAsState(
-        targetValue = if (arrived) 48.dp else 84.dp,
-        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
-        label = "lyrics-thumbnail-size"
-    )
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 26.dp)
-            .padding(top = 8.dp, bottom = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        NowPlayingTopBar(onDismiss = onDismiss)
-        Spacer(Modifier.height(10.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            SquircleArtwork(
-                bitmap = bitmap,
-                glow = glow,
-                cornerRadius = 10.dp,
-                modifier = Modifier
-                    .size(thumbnailSize)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(onClick = onExitLyrics)
-            )
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                MarqueeText(text = title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                MarqueeText(text = artist, color = SecondaryArtistText, fontSize = 13.sp, fontWeight = FontWeight.Normal)
-            }
-            CircularGlassIconButton(
-                icon = if (isFavorite) LiquidGlassIcons.HeartFilled else LiquidGlassIcons.HeartOutline,
-                contentDescription = if (isFavorite) "Remove favorite" else "Add favorite",
-                onClick = onFavoriteClick,
-                size = 40.dp,
-                iconSize = 19.dp,
-                tint = if (isFavorite) FavoriteCoral else Color.White,
-                modifier = Modifier.scale(favoriteScale)
-            )
-            CircularGlassIconButton(
-                icon = MoreIcon,
-                contentDescription = "More options",
-                onClick = onMore,
-                size = 40.dp,
-                iconSize = 20.dp
-            )
-        }
-        Spacer(Modifier.height(10.dp))
-        NowPlayingLyricsView(
-            result = lyricsResult,
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        TrackInfoRow(
+            title = title,
+            artist = artist,
+            isFavorite = isFavorite,
+            favoriteScale = favoriteScale,
+            onFavoriteClick = onFavoriteClick,
+            onMore = onMore
+        )
+
+        Spacer(Modifier.height(sectionSpacing))
+
+        SeekSection(
+            progress = progress,
             positionMs = positionMs,
-            trackId = trackId,
-            onSeekTo = onSeekTo,
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
+            remainingMs = remainingMs,
+            enabled = seekEnabled,
+            isLive = isLiveStream,
+            onScrubStart = onScrubStart,
+            onScrubChange = onScrubChange,
+            onScrubEnd = onScrubEnd
+        )
+
+        Spacer(Modifier.height(2.dp))
+
+        TransportControls(
+            isPlaying = isPlaying,
+            onPrevious = onPrevious,
+            onPlayPause = onPlayPause,
+            onNext = onNext
+        )
+
+        Spacer(Modifier.height(2.dp))
+
+        UtilityRow(
+            lyricsActive = lyricsActive,
+            onLyrics = onLyrics,
+            onEqualizer = onEqualizer,
+            onQueue = onQueue
         )
     }
 }
@@ -609,7 +619,14 @@ fun ExpandedPlayerOverlay(
     queueTracks: List<TrackRowUi> = emptyList(),
     onSelectQueueTrack: (TrackRowUi) -> Unit = {},
     sleepTimerRemainingMs: Long? = null,
-    onSetSleepTimer: (Int?) -> Unit = {}
+    onSetSleepTimer: (Int?) -> Unit = {},
+    isLiveStream: Boolean = false,
+    isOnlineTrack: Boolean = false,
+    isDownloaded: Boolean = false,
+    downloadProgress: Float? = null,
+    onAddToPlaylist: () -> Unit = {},
+    onDownload: () -> Unit = {},
+    onDeleteDownload: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val onOpenEqualizer = LocalOpenEqualizer.current
@@ -663,56 +680,27 @@ fun ExpandedPlayerOverlay(
         key2 = state.title,
         key3 = state.artist
     ) {
-        value = if (heroArtworkUri.isNullOrBlank()) {
-            null
-        } else {
-            AlbumArtLoader.getCached(heroArtworkUri, AlbumArtLoader.HERO_SIZE_PX)
-                ?: if (AlbumArtLoader.isKnownMissing(heroArtworkUri)) null
-                else AlbumArtLoader.loadArtwork(
+        val cached = heroArtworkUri?.takeIf(String::isNotBlank)?.let {
+            AlbumArtLoader.getCached(it, AlbumArtLoader.HERO_SIZE_PX)
+        }
+        value = when {
+            heroArtworkUri.isNullOrBlank() -> null
+            cached != null -> cached
+            AlbumArtLoader.isKnownMissing(heroArtworkUri) -> null
+            else -> {
+                value = null
+                AlbumArtLoader.loadArtwork(
                     context = context,
                     uri = heroArtworkUri,
                     targetSizePx = AlbumArtLoader.HERO_SIZE_PX,
                     title = state.title,
                     artist = state.artist
                 )
+            }
         }
     }
 
-    val dominantColor by produceState(
-        initialValue = AlbumArtLoader.getCachedDominantColor(heroArtworkUri) ?: LiquidGlassDarkBg,
-        key1 = heroArtworkUri,
-        key2 = albumBitmap
-    ) {
-        value = if (heroArtworkUri.isNullOrBlank()) {
-            LiquidGlassDarkBg
-        } else {
-            AlbumArtLoader.getCachedDominantColor(heroArtworkUri)
-                ?: AlbumArtLoader.extractDominantColor(heroArtworkUri, albumBitmap, LiquidGlassDarkBg)
-        }
-    }
-
-    val accentColor by produceState(
-        initialValue = moreAccent(dominantColor),
-        key1 = albumBitmap,
-        key2 = dominantColor
-    ) {
-        val source = runCatching { albumBitmap?.asAndroidBitmap() }.getOrNull()
-        val fallback = moreAccent(dominantColor)
-        value = if (source != null) extractAccentColor(source, dominantColor, fallback) else fallback
-    }
-
-    val animatedDominantColor by animateColorAsState(
-        targetValue = dominantColor,
-        animationSpec = tween(durationMillis = 600),
-        label = "dominant-bg-color"
-    )
-    val animatedAccentColor by animateColorAsState(
-        targetValue = accentColor,
-        animationSpec = tween(durationMillis = 600),
-        label = "accent-bg-color"
-    )
-
-    val baseProgress = if (state.durationMs > 0L) {
+    val baseProgress = if (!isLiveStream && state.durationMs > 0L) {
         (state.currentPositionMs.toFloat() / state.durationMs).coerceIn(0f, 1f)
     } else {
         0f
@@ -748,6 +736,7 @@ fun ExpandedPlayerOverlay(
         state.title
     }).ifBlank { "Unknown Track" }
     val fullLyricsVisible = showFullLyrics && onOpenLyrics == null
+    BackHandler(enabled = showFullLyrics) { showFullLyrics = false }
 
     Box(
         modifier = modifier
@@ -755,134 +744,226 @@ fun ExpandedPlayerOverlay(
             .background(Color.Black)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = {}
-            )
+                indication = null
+            ) {}
     ) {
-        AmbientBackdrop(
-            primary = animatedDominantColor,
-            accent = animatedAccentColor,
+        DynamicArtworkBackdrop(
+            artworkModel = albumBitmap,
+            isPlaying = state.isPlaying,
+            isVisible = true,
+            artworkKey = "${heroArtworkUri.orEmpty()}|${state.title}|${state.artist}",
+            title = state.title,
+            artist = state.artist,
             modifier = Modifier.fillMaxSize()
-        )
+        ) { palette ->
         CompositionLocalProvider(LocalContentColor provides Color.White) {
-            AnimatedContent(
-                targetState = fullLyricsVisible,
-                transitionSpec = {
-                    (fadeIn(tween(320, delayMillis = 40)) + slideInVertically(tween(380, easing = FastOutSlowInEasing)) { it / 14 }) togetherWith
-                        (fadeOut(tween(180)) + scaleOut(tween(320, easing = FastOutSlowInEasing), targetScale = 0.94f))
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding(),
-                label = "player-lyrics-mode"
-            ) { lyricsMode ->
-            if (lyricsMode) {
-                LyricsModePane(
-                    title = displayTitle,
-                    artist = state.artist.ifBlank { "Unknown Artist" },
-                    bitmap = albumBitmap,
-                    glow = animatedDominantColor,
-                    isFavorite = isFavorite,
-                    favoriteScale = heartScale,
-                    onFavoriteClick = {
-                        favoriteBounceTrigger = true
-                        onToggleFavorite()
-                    },
-                    onMore = {
-                        showMoreSheet = true
-                        onMore()
-                    },
-                    onDismiss = onDismiss,
-                    onExitLyrics = { showFullLyrics = false },
-                    lyricsResult = lyricsResult,
-                    positionMs = state.currentPositionMs.coerceAtLeast(0L),
-                    trackId = state.currentTrackId,
-                    onSeekTo = onSeekTo
-                )
-            } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 26.dp)
-                    .padding(top = 8.dp, bottom = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                NowPlayingTopBar(onDismiss = onDismiss)
-
-                Spacer(Modifier.height(10.dp))
-
-                SquircleArtwork(
-                    bitmap = albumBitmap,
-                    glow = animatedDominantColor,
+                BoxWithConstraints(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                )
-
-                Spacer(Modifier.height(20.dp))
-
-                TrackInfoRow(
-                    title = displayTitle,
-                    artist = state.artist.ifBlank { "Unknown Artist" },
-                    isFavorite = isFavorite,
-                    favoriteScale = heartScale,
-                    onFavoriteClick = {
-                        favoriteBounceTrigger = true
-                        onToggleFavorite()
-                    },
-                    onMore = {
-                        showMoreSheet = true
-                        onMore()
-                    }
-                )
-
-                Spacer(Modifier.height(14.dp))
-
-                SeekSection(
-                    progress = displayProgress,
-                    positionMs = displayPositionMs,
-                    remainingMs = remainingMs,
-                    enabled = state.durationMs > 0L,
-                    onScrubStart = { fraction ->
-                        isScrubbing = true
-                        scrubProgress = fraction
-                    },
-                    onScrubChange = { fraction ->
-                        scrubProgress = fraction
-                    },
-                    onScrubEnd = { fraction ->
-                        isScrubbing = false
-                        if (state.durationMs > 0L) {
-                            onSeekTo((fraction * state.durationMs).toLong().coerceIn(0L, state.durationMs))
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 26.dp)
+                        .padding(top = 8.dp, bottom = 6.dp)
+                ) {
+                    val landscape = maxWidth > maxHeight
+                    val onScrubStart: (Float) -> Unit = { fraction ->
+                        if (!isLiveStream) {
+                            isScrubbing = true
+                            scrubProgress = fraction
                         }
                     }
-                )
-
-                Spacer(Modifier.height(2.dp))
-
-                TransportControls(
-                    isPlaying = state.isPlaying,
-                    onPrevious = onPrevious,
-                    onPlayPause = onPlayPause,
-                    onNext = onNext
-                )
-
-                Spacer(Modifier.height(2.dp))
-
-                UtilityRow(
-                    lyricsActive = fullLyricsVisible,
-                    onLyrics = {
-                        if (onOpenLyrics != null) onOpenLyrics() else showFullLyrics = !showFullLyrics
-                    },
-                    onEqualizer = onOpenEqualizer,
-                    onQueue = {
-                        showQueueSheet = true
-                        onOpenQueue()
+                    val onScrubChange: (Float) -> Unit = { fraction ->
+                        if (!isLiveStream) scrubProgress = fraction
                     }
-                )
-            }
-            }
+                    val onScrubEnd: (Float) -> Unit = { fraction ->
+                        if (!isLiveStream) {
+                            isScrubbing = false
+                            if (state.durationMs > 0L) {
+                                onSeekTo((fraction * state.durationMs).toLong().coerceIn(0L, state.durationMs))
+                            }
+                        }
+                    }
+                    if (landscape) {
+                        AnimatedContent(
+                            targetState = fullLyricsVisible,
+                            transitionSpec = {
+                                (fadeIn(tween(320, delayMillis = 40)) + slideInVertically(tween(380, easing = FastOutSlowInEasing)) { it / 18 }) togetherWith
+                                    fadeOut(tween(200))
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                            label = "landscape-art-lyrics"
+                        ) { lyricsMode ->
+                            if (lyricsMode) {
+                                LyricsModeLayout(
+                                    albumBitmap = albumBitmap,
+                                    title = displayTitle,
+                                    artist = state.artist.ifBlank { "Unknown Artist" },
+                                    isFavorite = isFavorite,
+                                    favoriteScale = heartScale,
+                                    onFavoriteClick = {
+                                        favoriteBounceTrigger = true
+                                        onToggleFavorite()
+                                    },
+                                    onMore = {
+                                        showMoreSheet = true
+                                        onMore()
+                                    },
+                                    lyricsResult = lyricsResult,
+                                    positionMs = state.currentPositionMs.coerceAtLeast(0L),
+                                    trackId = state.currentTrackId,
+                                    onSeekTo = { positionMs -> if (!isLiveStream) onSeekTo(positionMs) },
+                                    onDismiss = onDismiss,
+                                    onExitLyrics = { showFullLyrics = false },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Column(modifier = Modifier.fillMaxSize()) {
+                                    NowPlayingTopBar(onDismiss = onDismiss)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f)
+                                            .padding(top = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(30.dp)
+                                    ) {
+                                        SquircleArtwork(
+                                            bitmap = albumBitmap,
+                                            glow = palette.vibrant,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
+                                        )
+                                        NowPlayingControlsColumn(
+                                            title = displayTitle,
+                                            artist = state.artist.ifBlank { "Unknown Artist" },
+                                            isFavorite = isFavorite,
+                                            favoriteScale = heartScale,
+                                            onFavoriteClick = {
+                                                favoriteBounceTrigger = true
+                                                onToggleFavorite()
+                                            },
+                                            onMore = {
+                                                showMoreSheet = true
+                                                onMore()
+                                            },
+                                            progress = displayProgress,
+                                            positionMs = displayPositionMs,
+                                            remainingMs = remainingMs,
+                                            seekEnabled = state.durationMs > 0L,
+                                            isLiveStream = isLiveStream,
+                                            onScrubStart = onScrubStart,
+                                            onScrubChange = onScrubChange,
+                                            onScrubEnd = onScrubEnd,
+                                            isPlaying = state.isPlaying,
+                                            onPrevious = onPrevious,
+                                            onPlayPause = onPlayPause,
+                                            onNext = onNext,
+                                            lyricsActive = fullLyricsVisible,
+                                            onLyrics = {
+                                                if (onOpenLyrics != null) onOpenLyrics() else showFullLyrics = !showFullLyrics
+                                            },
+                                            onEqualizer = onOpenEqualizer,
+                                            onQueue = {
+                                                showQueueSheet = true
+                                                onOpenQueue()
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                            sectionSpacing = 14.dp
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        AnimatedContent(
+                            targetState = fullLyricsVisible,
+                            transitionSpec = {
+                                (fadeIn(tween(320, delayMillis = 40)) + slideInVertically(tween(380, easing = FastOutSlowInEasing)) { it / 18 }) togetherWith
+                                    fadeOut(tween(200))
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                            label = "portrait-art-lyrics"
+                        ) { lyricsMode ->
+                            if (lyricsMode) {
+                                LyricsModeLayout(
+                                    albumBitmap = albumBitmap,
+                                    title = displayTitle,
+                                    artist = state.artist.ifBlank { "Unknown Artist" },
+                                    isFavorite = isFavorite,
+                                    favoriteScale = heartScale,
+                                    onFavoriteClick = {
+                                        favoriteBounceTrigger = true
+                                        onToggleFavorite()
+                                    },
+                                    onMore = {
+                                        showMoreSheet = true
+                                        onMore()
+                                    },
+                                    lyricsResult = lyricsResult,
+                                    positionMs = state.currentPositionMs.coerceAtLeast(0L),
+                                    trackId = state.currentTrackId,
+                                    onSeekTo = { positionMs -> if (!isLiveStream) onSeekTo(positionMs) },
+                                    onDismiss = onDismiss,
+                                    onExitLyrics = { showFullLyrics = false },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Column(
+                                    modifier = Modifier.fillMaxSize(),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    NowPlayingTopBar(onDismiss = onDismiss)
+                                    Spacer(Modifier.height(10.dp))
+                                    SquircleArtwork(
+                                        bitmap = albumBitmap,
+                                        glow = palette.vibrant,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f)
+                                    )
+                                    Spacer(Modifier.height(16.dp))
+                                    NowPlayingControlsColumn(
+                                        title = displayTitle,
+                                        artist = state.artist.ifBlank { "Unknown Artist" },
+                                        isFavorite = isFavorite,
+                                        favoriteScale = heartScale,
+                                        onFavoriteClick = {
+                                            favoriteBounceTrigger = true
+                                            onToggleFavorite()
+                                        },
+                                        onMore = {
+                                            showMoreSheet = true
+                                            onMore()
+                                        },
+                                        progress = displayProgress,
+                                        positionMs = displayPositionMs,
+                                        remainingMs = remainingMs,
+                                        seekEnabled = state.durationMs > 0L,
+                                        isLiveStream = isLiveStream,
+                                        onScrubStart = onScrubStart,
+                                        onScrubChange = onScrubChange,
+                                        onScrubEnd = onScrubEnd,
+                                        isPlaying = state.isPlaying,
+                                        onPrevious = onPrevious,
+                                        onPlayPause = onPlayPause,
+                                        onNext = onNext,
+                                        lyricsActive = fullLyricsVisible,
+                                        onLyrics = {
+                                            if (onOpenLyrics != null) onOpenLyrics() else showFullLyrics = !showFullLyrics
+                                        },
+                                        onEqualizer = onOpenEqualizer,
+                                        onQueue = {
+                                            showQueueSheet = true
+                                            onOpenQueue()
+                                        },
+                                        sectionSpacing = 14.dp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -903,12 +984,17 @@ fun ExpandedPlayerOverlay(
         NowPlayingMoreSheet(
             title = displayTitle,
             artist = state.artist.ifBlank { "Unknown Artist" },
-            artworkUri = heroArtworkUri,
             isFavorite = isFavorite,
             onToggleFavorite = onToggleFavorite,
             onOpenEqualizer = onOpenEqualizer,
             sleepTimerRemainingMs = sleepTimerRemainingMs,
             onSetSleepTimer = onSetSleepTimer,
+            isOnline = isOnline || isOnlineTrack,
+            isDownloaded = isDownloaded,
+            downloadProgress = downloadProgress,
+            onAddToPlaylist = onAddToPlaylist,
+            onDownload = onDownload,
+            onDeleteDownload = onDeleteDownload,
             onDismiss = { showMoreSheet = false }
         )
     }
@@ -965,116 +1051,6 @@ private val QueueIcon: ImageVector by lazy {
             fill = SolidColor(Color.White)
         )
         .build()
-}
-
-@Composable
-private fun LyricsSlot(
-    result: LyricsResult,
-    positionMs: Long,
-    trackId: Long?,
-    modifier: Modifier = Modifier
-) {
-    val plainLyricsScrollState = rememberScrollState()
-    LaunchedEffect(trackId) {
-        plainLyricsScrollState.scrollTo(0)
-    }
-
-    Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        when (result) {
-            LyricsResult.Loading -> LyricsStatusText("Loading lyrics...")
-            LyricsResult.NotFound -> LyricsStatusText("No lyrics available")
-            is LyricsResult.Plain -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(plainLyricsScrollState)
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = "Plain lyrics · Scroll",
-                        color = Color.White.copy(alpha = 0.34f),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            platformStyle = PlatformTextStyle(includeFontPadding = true)
-                        ),
-                        fontSize = 10.sp
-                    )
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        text = result.text,
-                        color = Color.White.copy(alpha = 0.62f),
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            platformStyle = PlatformTextStyle(includeFontPadding = true)
-                        ),
-                        fontSize = 14.sp,
-                        lineHeight = 23.sp,
-                        textAlign = TextAlign.Center
-                    )
-                }
-            }
-            is LyricsResult.Synced -> {
-                if (result.lines.isEmpty()) {
-                    LyricsStatusText("No lyrics available")
-                } else {
-                    val activeIndex = LrcParser.findActiveLineIndex(result.lines, positionMs)
-                    AnimatedContent(
-                        targetState = activeIndex.coerceAtLeast(0),
-                        transitionSpec = {
-                            (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 6 }) togetherWith
-                                (fadeOut(tween(160)) + slideOutVertically(tween(160)) { -it / 6 })
-                        },
-                        label = "synced-lyrics"
-                    ) { centerIndex ->
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            for (offset in -1..1) {
-                                val lineIndex = centerIndex + offset
-                                val isActive = activeIndex >= 0 && lineIndex == activeIndex
-                                Text(
-                                    text = result.lines.getOrNull(lineIndex)?.text.orEmpty(),
-                                    color = Color.White.copy(
-                                        alpha = when {
-                                            isActive -> 1f
-                                            offset < 0 -> 0.35f
-                                            else -> 0.45f
-                                        }
-                                    ),
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        platformStyle = PlatformTextStyle(includeFontPadding = true)
-                                    ),
-                                    fontSize = if (isActive) 15.sp else 14.sp,
-                                    lineHeight = 20.sp,
-                                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LyricsStatusText(text: String) {
-    Text(
-        text = text,
-        color = Color.White.copy(alpha = 0.45f),
-        style = MaterialTheme.typography.bodyMedium.copy(
-            platformStyle = PlatformTextStyle(includeFontPadding = true)
-        ),
-        fontSize = 14.sp,
-        lineHeight = 23.sp,
-        textAlign = TextAlign.Center,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis
-    )
 }
 
 @Composable

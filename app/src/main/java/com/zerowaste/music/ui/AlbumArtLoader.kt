@@ -41,6 +41,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONObject
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -194,6 +195,10 @@ object AlbumArtLoader {
         if (uri.scheme.equals("http", ignoreCase = true) || uri.scheme.equals("https", ignoreCase = true)) {
             return decodeRemoteArtwork(contentUri, targetSizePx, title, artist)
         }
+        val scheme = uri.scheme?.lowercase()
+        if (scheme == null || scheme == "file") {
+            decodeFileArtwork(uri.path ?: contentUri, targetSizePx)?.let { return it }
+        }
         val preferEmbedded = targetSizePx >= HERO_SIZE_PX
 
         if (preferEmbedded) {
@@ -306,6 +311,21 @@ object AlbumArtLoader {
         val raw = artworkUrl100?.trim().orEmpty()
         if (raw.isEmpty()) return null
         return if (raw.contains("/100x100bb")) raw.replace("/100x100bb", "/600x600bb") else raw
+    }
+
+    private fun decodeFileArtwork(path: String, targetSizePx: Int): Bitmap? {
+        val file = File(path)
+        if (!file.isFile || file.length() <= 0L) return null
+        return runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, targetSizePx, targetSizePx)
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            BitmapFactory.decodeFile(file.absolutePath, options)
+        }.getOrNull()
     }
 
     private fun decodeSystemThumbnail(context: Context, uri: Uri, targetSizePx: Int): Bitmap? {

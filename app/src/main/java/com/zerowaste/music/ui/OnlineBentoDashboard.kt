@@ -43,9 +43,11 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -92,14 +94,24 @@ import com.zerowaste.music.core.db.MusicDatabase
 import com.zerowaste.music.data.charts.AppleMusicChartsClient
 import com.zerowaste.music.data.charts.ChartTrack
 import com.zerowaste.music.data.charts.Storefront
+import com.zerowaste.music.data.online.OfflineTrackDownloader
 import com.zerowaste.music.data.online.OnlineMusicRepository
 import com.zerowaste.music.data.online.OnlineTrack
+import com.zerowaste.music.data.radio.RadioStation
 import com.zerowaste.music.data.stats.ListeningHistorySnapshot
 import com.zerowaste.music.data.stats.ListeningHistoryStore
 import com.zerowaste.music.data.stats.ListeningStatsSnapshot
 import com.zerowaste.music.data.stats.RecentPlay
+import com.zerowaste.music.ui.components.CollectionBentoGrid
+import com.zerowaste.music.ui.components.OnlineTrackActions
+import com.zerowaste.music.ui.components.RadioModeCard
+import com.zerowaste.music.ui.components.RadioModeSheet
+import com.zerowaste.music.ui.components.onlineTrackKey
+import com.zerowaste.music.ui.components.onlineVideoId
+import com.zerowaste.music.offlineFileUri
 import com.zerowaste.music.ui.theme.LocalLiquidGlassColors
 import com.zerowaste.music.ui.theme.specularRim
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.StateFlow
@@ -141,6 +153,23 @@ fun OnlineBentoDashboard(
     onPlayTrack: (OnlineTrack) -> Unit,
     onMoodQuery: (String) -> Unit = {},
     onPlayRecent: (RecentPlay) -> Unit = {},
+    onSubViewChange: (Boolean) -> Unit = {},
+    radioStations: List<RadioStation> = emptyList(),
+    isLoadingRadio: Boolean = false,
+    radioError: String? = null,
+    isLiveStream: Boolean = false,
+    onLoadRadio: (Boolean) -> Unit = {},
+    onPlayRadio: (RadioStation) -> Unit = {},
+    favoriteTrackKeys: Set<String> = emptySet(),
+    downloadedVideoIds: Set<String> = emptySet(),
+    downloadProgress: Map<String, Float> = emptyMap(),
+    playlistCount: Int = 0,
+    onOpenPlaylists: () -> Unit = {},
+    onOpenDownloads: () -> Unit = {},
+    onToggleFavoriteOnline: (OnlineTrack) -> Unit = {},
+    onAddToPlaylistOnline: (OnlineTrack) -> Unit = {},
+    onDownloadOnline: (OnlineTrack) -> Unit = {},
+    onDeleteDownload: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val historyFlow = remember(context) {
@@ -149,6 +178,28 @@ fun OnlineBentoDashboard(
     val history by historyFlow.collectAsState()
     val client = remember(context) { AppleMusicChartsClient.getInstance(context.applicationContext) }
     val scope = rememberCoroutineScope()
+    val resolvedChartTracks = remember { mutableStateMapOf<String, OnlineTrack>() }
+    val resolveChartTrack: (ChartTrack, (OnlineTrack) -> Unit) -> Unit = { chart, onResolved ->
+        val key = chart.previewSearchQuery
+        val cached = resolvedChartTracks[key]
+        if (cached != null) {
+            onResolved(cached)
+        } else {
+            scope.launch {
+                val found = try {
+                    OnlineMusicRepository.searchFirst(key)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                if (found != null) {
+                    resolvedChartTracks[key] = found
+                    onResolved(found)
+                }
+            }
+        }
+    }
     var selectedCategoryName by rememberSaveable { mutableStateOf<String?>(null) }
     val selectedCategory = remember(selectedCategoryName) {
         selectedCategoryName?.let { name -> Storefront.entries.firstOrNull { it.name == name } }
@@ -163,6 +214,9 @@ fun OnlineBentoDashboard(
     var resolvingQuery by remember { mutableStateOf<String?>(null) }
     var playError by remember { mutableStateOf<String?>(null) }
 
+    LaunchedEffect(Unit) {
+        if (radioStations.isEmpty()) onLoadRadio(false)
+    }
     LaunchedEffect(Unit) {
         coroutineScope {
             Storefront.entries.forEach { region ->
@@ -195,6 +249,9 @@ fun OnlineBentoDashboard(
     LaunchedEffect(resolvingTrackId) { if (resolvingTrackId == null) resolvingQuery = null }
 
     val nowPlaying = LocalNowPlayingArtwork.current
+    val activeRadioId = remember(isLiveStream, radioStations, nowPlaying?.title) {
+        if (isLiveStream) radioStations.firstOrNull { it.name.equals(nowPlaying?.title, ignoreCase = true) }?.id else null
+    }
     val artworkUri = nowPlaying?.artworkUri?.takeIf { it.isNotBlank() }
     var targetAccentColor by remember { mutableStateOf(IdleAccentColor) }
     LaunchedEffect(nowPlaying?.trackKey, artworkUri) {
@@ -259,6 +316,8 @@ fun OnlineBentoDashboard(
     val closeCategory: () -> Unit = { selectedCategoryName = null }
 
     BackHandler(enabled = selectedCategory != null) { closeCategory() }
+    LaunchedEffect(selectedCategory != null) { onSubViewChange(selectedCategory != null) }
+    DisposableEffect(Unit) { onDispose { onSubViewChange(false) } }
 
     AnimatedContent(
         targetState = selectedCategory,
@@ -282,7 +341,18 @@ fun OnlineBentoDashboard(
                 history = history,
                 onSelectCategory = selectCategory,
                 onPlayRecent = onPlayRecent,
-                onMoodQuery = onMoodQuery
+                onMoodQuery = onMoodQuery,
+                radioStations = radioStations,
+                isLoadingRadio = isLoadingRadio,
+                radioError = radioError,
+                activeRadioId = activeRadioId,
+                onRefreshRadio = { if (!isLoadingRadio) onLoadRadio(true) },
+                onPlayRadio = onPlayRadio,
+                playlistCount = playlistCount,
+                onOpenPlaylists = onOpenPlaylists,
+                onOpenDownloads = onOpenDownloads,
+                downloadedCount = downloadedVideoIds.size,
+                activeDownloadProgress = downloadProgress
             )
         } else {
             CategoryDetailScreen(
@@ -298,6 +368,14 @@ fun OnlineBentoDashboard(
                 contentPadding = listContentPadding,
                 onBack = closeCategory,
                 onRefresh = { if (!isLoading) refreshNonce++ },
+                resolvedChartTracks = resolvedChartTracks,
+                favoriteTrackKeys = favoriteTrackKeys,
+                downloadedVideoIds = downloadedVideoIds,
+                downloadProgress = downloadProgress,
+                onToggleFavoriteChart = { chart -> resolveChartTrack(chart) { onToggleFavoriteOnline(it) } },
+                onAddToPlaylistChart = { chart -> resolveChartTrack(chart) { onAddToPlaylistOnline(it) } },
+                onDownloadChart = { chart -> resolveChartTrack(chart) { onDownloadOnline(it) } },
+                onDeleteDownloadChart = { chart -> resolvedChartTracks[chart.previewSearchQuery]?.let { onDeleteDownload(onlineVideoId(it)) } },
                 onTrackClick = { track ->
                     if (resolvingQuery == null && resolvingTrackId == null) {
                         resolvingQuery = track.previewSearchQuery
@@ -344,8 +422,20 @@ private fun OverviewScreen(
     onSelectCategory: (Storefront) -> Unit,
     onPlayRecent: (RecentPlay) -> Unit,
     onMoodQuery: (String) -> Unit,
+    radioStations: List<RadioStation>,
+    isLoadingRadio: Boolean,
+    radioError: String?,
+    activeRadioId: String?,
+    onRefreshRadio: () -> Unit,
+    onPlayRadio: (RadioStation) -> Unit,
+    playlistCount: Int = 0,
+    onOpenPlaylists: () -> Unit = {},
+    onOpenDownloads: () -> Unit = {},
+    downloadedCount: Int = 0,
+    activeDownloadProgress: Map<String, Float> = emptyMap(),
 ) {
     val colors = LocalLiquidGlassColors.current
+    var showRadioSheet by rememberSaveable { mutableStateOf(false) }
     val featured = Storefront.entries.first()
     val gridRegions = remember(regionCharts) {
         Storefront.entries.drop(1).filter { region ->
@@ -353,15 +443,25 @@ private fun OverviewScreen(
         }
     }
     val gridRows = gridRegions.chunked(2)
-    val recentPlays = history.recent.take(10)
+    val recentPlays = remember(stats.recentPlays, history.recent) {
+        (stats.recentPlays + history.recent)
+            .filter { it.title.isNotBlank() }
+            .distinctBy { it.trackKey }
+            .sortedByDescending { it.playedAtMs }
+            .take(10)
+    }
     val context = LocalContext.current
     val trackRows by remember(context) {
         MusicDatabase.getInstance(context.applicationContext).trackDao().observeTrackRows()
     }.collectAsState(initial = emptyList())
-    val artIndex = remember(trackRows) {
+    val offlineCoverDir = remember(context) {
+        File(context.applicationContext.filesDir, OfflineTrackDownloader.DIR_NAME)
+    }
+    val artIndex = remember(trackRows, offlineCoverDir) {
         LocalArtworkIndex(
             byId = trackRows.associate { it.id to it.contentUri },
-            byTitleArtist = trackRows.associateBy({ artworkLookupKey(it.title, it.artist) }, { it.contentUri })
+            byTitleArtist = trackRows.associateBy({ artworkLookupKey(it.title, it.artist) }, { it.contentUri }),
+            offlineCoverDir = offlineCoverDir
         )
     }
     LazyColumn(
@@ -430,6 +530,34 @@ private fun OverviewScreen(
             )
         }
 
+        item(key = "bento_myanmar_radio") {
+            RadioModeCard(
+                stations = radioStations,
+                isLoading = isLoadingRadio,
+                error = radioError,
+                activeStation = radioStations.firstOrNull { it.id == activeRadioId },
+                accentColor = accentColor,
+                onClick = { showRadioSheet = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 14.dp)
+            )
+        }
+
+        item(key = "bento_collections") {
+            CollectionBentoGrid(
+                playlistCount = playlistCount,
+                offlineCount = downloadedCount,
+                onPlaylistsClick = onOpenPlaylists,
+                onDownloadsClick = onOpenDownloads,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 14.dp)
+            )
+        }
+
         item(key = "browse_header") {
             Column(
                 modifier = Modifier
@@ -489,6 +617,21 @@ private fun OverviewScreen(
         item(key = "bento_bottom_spacer") {
             Spacer(Modifier.height(8.dp))
         }
+    }
+
+    if (showRadioSheet) {
+        RadioModeSheet(
+            stations = radioStations,
+            isLoading = isLoadingRadio,
+            error = radioError,
+            activeStationId = activeRadioId,
+            onRefresh = onRefreshRadio,
+            onPlayStation = { station ->
+                onPlayRadio(station)
+                showRadioSheet = false
+            },
+            onDismiss = { showRadioSheet = false }
+        )
     }
 }
 
@@ -773,6 +916,14 @@ private fun CategoryDetailScreen(
     contentPadding: PaddingValues,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
+    resolvedChartTracks: Map<String, OnlineTrack> = emptyMap(),
+    favoriteTrackKeys: Set<String> = emptySet(),
+    downloadedVideoIds: Set<String> = emptySet(),
+    downloadProgress: Map<String, Float> = emptyMap(),
+    onToggleFavoriteChart: (ChartTrack) -> Unit = {},
+    onAddToPlaylistChart: (ChartTrack) -> Unit = {},
+    onDownloadChart: (ChartTrack) -> Unit = {},
+    onDeleteDownloadChart: (ChartTrack) -> Unit = {},
     onTrackClick: (ChartTrack) -> Unit,
 ) {
     val colors = LocalLiquidGlassColors.current
@@ -896,9 +1047,18 @@ private fun CategoryDetailScreen(
                     contentType = { _, _ -> "chart_row" }
                 ) { index, track ->
                     val isResolving = resolvingQuery == track.previewSearchQuery
+                    val resolved = resolvedChartTracks[track.previewSearchQuery]
+                    val videoId = resolved?.let { onlineVideoId(it) }
                     TrendingRow(
                         track = track,
                         isResolving = isResolving,
+                        favorite = resolved != null && onlineTrackKey(resolved) in favoriteTrackKeys,
+                        downloaded = videoId != null && videoId in downloadedVideoIds,
+                        progress = videoId?.let { downloadProgress[it] },
+                        onToggleFavorite = { onToggleFavoriteChart(track) },
+                        onAddToPlaylist = { onAddToPlaylistChart(track) },
+                        onDownload = { onDownloadChart(track) },
+                        onDeleteDownload = { onDeleteDownloadChart(track) },
                         onClick = { onTrackClick(track) }
                     )
                     if (index != tracks.lastIndex) {
@@ -1415,6 +1575,13 @@ private fun DailyStreakTile(
 private fun TrendingRow(
     track: ChartTrack,
     isResolving: Boolean,
+    favorite: Boolean = false,
+    downloaded: Boolean = false,
+    progress: Float? = null,
+    onToggleFavorite: () -> Unit = {},
+    onAddToPlaylist: () -> Unit = {},
+    onDownload: () -> Unit = {},
+    onDeleteDownload: () -> Unit = {},
     onClick: () -> Unit,
 ) {
     val colors = LocalLiquidGlassColors.current
@@ -1467,11 +1634,23 @@ private fun TrendingRow(
             )
         }
         if (isResolving) {
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(6.dp))
             CircularProgressIndicator(
                 modifier = Modifier.size(16.dp),
                 color = colors.textPrimary,
                 strokeWidth = 1.5.dp
+            )
+        } else {
+            OnlineTrackActions(
+                favorite = favorite,
+                downloaded = downloaded,
+                progress = progress,
+                onToggleFavorite = onToggleFavorite,
+                onAddToPlaylist = onAddToPlaylist,
+                onDownload = onDownload,
+                onDeleteDownload = onDeleteDownload,
+                iconTint = colors.textSecondary,
+                heartTint = Color(0xFFFF375F)
             )
         }
     }
@@ -1496,17 +1675,43 @@ private val MoodTiles = listOf(
 
 private data class LocalArtworkIndex(
     val byId: Map<Long, String>,
-    val byTitleArtist: Map<String, String>
+    val byTitleArtist: Map<String, String>,
+    val offlineCoverDir: File? = null
 ) {
     fun resolve(play: RecentPlay): String? {
+        if (play.isOnline) {
+            val videoId = recentOnlineVideoId(play)
+            if (videoId.isNotBlank()) {
+                offlineCoverDir?.let { dir ->
+                    val cover = File(dir, OfflineTrackDownloader.sanitizeVideoId(videoId) + "_cover.jpg")
+                    if (cover.isFile && cover.length() > 0L) return offlineFileUri(cover)
+                }
+            }
+            play.artworkUri?.takeIf { it.isNotBlank() }?.let { return it }
+            if (videoId.isNotBlank()) return "https://i.ytimg.com/vi/" + videoId + "/hqdefault.jpg"
+            return null
+        }
         play.artworkUri?.takeIf { it.isNotBlank() }?.let { return it }
-        if (play.isOnline) return null
         play.localTrackId?.let { byId[it] }?.let { return it }
         return byTitleArtist[artworkLookupKey(play.title, play.artist)]
     }
 
     fun resolve(title: String, artist: String): String? =
         byTitleArtist[artworkLookupKey(title, artist)]
+}
+
+private val RecentVideoIdPatterns = listOf(
+    Regex("""[?&]v=([A-Za-z0-9_-]{6,})"""),
+    Regex("""youtu\.be/([A-Za-z0-9_-]{6,})"""),
+    Regex("""/(?:shorts|embed|live)/([A-Za-z0-9_-]{6,})""")
+)
+
+private fun recentOnlineVideoId(play: RecentPlay): String {
+    val source = play.onlineUrl?.takeIf { it.isNotBlank() } ?: play.onlineTrackId.orEmpty()
+    for (pattern in RecentVideoIdPatterns) {
+        pattern.find(source)?.let { return it.groupValues[1] }
+    }
+    return play.onlineTrackId?.takeIf { it.isNotBlank() && !it.startsWith("http", true) }.orEmpty()
 }
 
 private fun artworkLookupKey(title: String, artist: String): String =

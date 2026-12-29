@@ -201,13 +201,17 @@ class MusicPlaybackController(context: Context) {
         }, mainExecutor)
     }
 
-    fun playTrack(target: TrackEntity, queue: List<TrackEntity>) {
+    fun playTrack(
+        target: TrackEntity,
+        queue: List<TrackEntity>,
+        artworkByTrackId: Map<Long, String> = emptyMap()
+    ) {
         clearOnlinePlaybackState()
         val currentTrackId = currentTrackId()
         if (currentTrackId != null && currentTrackId != target.id) {
             notifyFastSkip(currentTrackId, currentPositionMs())
         }
-        val items = queue.map(::toMediaItem)
+        val items = queue.map { track -> toMediaItem(track, artworkByTrackId[track.id]) }
         val index = queue.indexOfFirst { it.id == target.id }
         require(index >= 0) { "Target track is not present in the playback queue." }
         mutableUiState.value = mutableUiState.value.copy(
@@ -738,18 +742,18 @@ class MusicPlaybackController(context: Context) {
         }
     }
 
-    private fun toMediaItem(track: TrackEntity): MediaItem =
-        MediaItem.Builder()
+    private fun toMediaItem(track: TrackEntity, artworkUri: String? = null): MediaItem {
+        val metadata = MediaMetadata.Builder()
+            .setTitle(track.title)
+            .setArtist(track.artist)
+            .setAlbumTitle(track.album)
+        artworkUri?.takeIf { it.isNotBlank() }?.let { metadata.setArtworkUri(Uri.parse(it)) }
+        return MediaItem.Builder()
             .setMediaId(track.id.toString())
             .setUri(track.contentUri)
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(track.title)
-                    .setArtist(track.artist)
-                    .setAlbumTitle(track.album)
-                    .build()
-            )
+            .setMediaMetadata(metadata.build())
             .build()
+    }
 
     private fun updateUiState() {
         val currentController = controller ?: return

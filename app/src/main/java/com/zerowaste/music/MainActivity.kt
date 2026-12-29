@@ -57,6 +57,7 @@ import com.zerowaste.music.ui.PlayerHomeScreen
 import com.zerowaste.music.ui.HomeTab
 import com.zerowaste.music.ui.NowPlayingBar
 import com.zerowaste.music.ui.SettingsScreen
+import com.zerowaste.music.ui.UpdateAvailableDialog
 import com.zerowaste.music.ui.LaunchOverlay
 import com.zerowaste.music.ui.theme.LiquidGlassColors
 import com.zerowaste.music.ui.theme.LiquidGlassTheme
@@ -81,7 +82,6 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import com.zerowaste.music.core.db.TrackDao
 import com.zerowaste.music.core.db.TrackEntity
-import com.zerowaste.music.core.db.TrackRowUi
 import com.zerowaste.music.domain.tier1.Tier1Result
 import com.zerowaste.music.domain.tier1.PlaybackAction
 import com.zerowaste.music.domain.tier3.OrchestratorOutcome
@@ -167,6 +167,8 @@ class MainActivity : ComponentActivity() {
             val autoplayEnabled by viewModel.autoplayEnabled.collectAsState()
             val sleepTimerRemainingMs by viewModel.sleepTimerRemainingMs.collectAsState()
             val favoriteTrackIds by viewModel.favoriteTrackIds.collectAsState()
+            val activeQueueTracks by viewModel.queue.collectAsState()
+            val updateUiState by viewModel.updateUiState.collectAsState()
             var selectedTab by remember { mutableStateOf(HomeTab.Library) }
             val onlineTracks by viewModel.onlineTracks.collectAsState()
             val isSearchingOnline by viewModel.isSearchingOnline.collectAsState()
@@ -298,21 +300,7 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(
                     LocalOpenEqualizer provides { showEqualizer = true }
                 ) {
-                val queueTrackRows = playbackState.queueTrackIds.mapNotNull { id ->
-                    trackRows.firstOrNull { it.id == id }
-                }
-                val onlineQueueActive = onlineQueue.isNotEmpty() &&
-                    (queueTrackRows.isEmpty() || onlineQueue.any { it.id == playbackState.currentTrackId?.toString() })
-                val onlineQueueRows = onlineQueue.mapIndexed { index, track ->
-                    TrackRowUi(
-                        id = -(index + 1).toLong(),
-                        title = track.title,
-                        artist = track.artist,
-                        durationMs = track.durationMs,
-                        contentUri = track.url
-                    )
-                }
-                val displayedQueueTracks = if (onlineQueueActive) onlineQueueRows else queueTrackRows
+                val displayedQueueTracks = activeQueueTracks
                 val activeLocalArtUri = playbackState.currentTrackId?.let { id ->
                     trackRows.firstOrNull { it.id == id }?.contentUri
                 }
@@ -342,14 +330,11 @@ class MainActivity : ComponentActivity() {
                     onSettings = { showDialog = true },
                     onTrackClick = { track ->
                         requestNotificationPermissionIfNeeded()
-                        val onlineIndex = if (onlineQueueActive) {
-                            onlineQueueRows.indexOfFirst { it.id == track.id }
-                        } else -1
-                        if (onlineIndex >= 0) {
-                            viewModel.playOnlineTrack(onlineQueue[onlineIndex])
-                        } else {
-                            viewModel.playLibraryTrack(track.id)
-                        }
+                        viewModel.playLibraryTrack(track.id)
+                    },
+                    onQueueTrackClick = { track ->
+                        requestNotificationPermissionIfNeeded()
+                        viewModel.playQueueTrack(track.id)
                     },
                     onFavoriteTrackClick = { trackRow, favoriteRows ->
                         requestNotificationPermissionIfNeeded()
@@ -449,7 +434,11 @@ class MainActivity : ComponentActivity() {
                         onOpenEqualizer = {
                             showDialog = false
                             showEqualizer = true
-                        }
+                        },
+                        currentVersion = BuildConfig.VERSION_NAME,
+                        updateStatus = updateUiState.manualCheckStatus,
+                        isCheckingForUpdates = updateUiState.isManualChecking,
+                        onCheckForUpdates = viewModel::checkForUpdateManual
                     )
                 }
             }
@@ -462,6 +451,17 @@ class MainActivity : ComponentActivity() {
                         onBandChange = viewModel::setEqBandGain,
                         onResetFlat = viewModel::resetEqFlat,
                         onDismiss = { showEqualizer = false }
+                    )
+                }
+            }
+            updateUiState.availableRelease?.let { release ->
+                LiquidGlassTheme(themeMode = uiState.themeMode) {
+                    UpdateAvailableDialog(
+                        currentVersion = BuildConfig.VERSION_NAME,
+                        release = release,
+                        downloadState = updateUiState.downloadState,
+                        onDownloadAndInstall = viewModel::downloadAndInstallUpdate,
+                        onDismiss = viewModel::dismissUpdateDialog
                     )
                 }
             }
